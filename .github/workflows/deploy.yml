@@ -28,7 +28,7 @@ jobs:
           SYSD_REPO="https://${GH}/systemd/systemd.git"
           SNAP_REPO="https://${GH}/canonical/snapd.git"
           TAIL_REPO="https://${GH}/tails/tails.git"
-          KALI_LB_REPO="https://gitlab.com"
+          KALI_LB_REPO="https://gitlab.com/kalilinux/build-scripts/kali-live.git"
           MSF_REPO="https://${GH}/rapid7/metasploit-framework.git"
           FRTOS_REPO="https://${GH}/FreeRTOS/FreeRTOS-Kernel.git"
           ZEPH_REPO="https://${GH}/zephyrproject-rtos/zephyr.git"
