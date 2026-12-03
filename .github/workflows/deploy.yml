@@ -28,7 +28,7 @@ jobs:
           SYSD_REPO="https://${GH}/systemd/systemd.git"
           SNAP_REPO="https://${GH}/canonical/snapd.git"
           TAIL_REPO="https://${GH}/tails/tails.git"
-          KALI_LB_REPO="https://${GH}/kalilinux/build-scripts/live-build-config.git"
+          KALI_LB_REPO="https://gitlab.com"
           MSF_REPO="https://${GH}/rapid7/metasploit-framework.git"
           FRTOS_REPO="https://${GH}/FreeRTOS/FreeRTOS-Kernel.git"
           ZEPH_REPO="https://${GH}/zephyrproject-rtos/zephyr.git"
@@ -42,7 +42,8 @@ jobs:
           pick_tag_fallback() {
             local REPO="$1" PAT1="$2" PAT2="${3:-}"
             local ALL_TAGS
-            ALL_TAGS=$(git ls-remote --tags --refs "$REPO" | awk -F/ '{print $3}' | grep -vE 'rc|alpha|beta|dev|\^' | sort -V)
+            ALL_TAGS=$(git ls-remote --tags --refs "$REPO" | sed 's|^.*refs/tags/||' | grep -vE 'rc|alpha|beta|dev|\^' | sort -V)
+
             local T
             T=$(echo "$ALL_TAGS" | grep -E "$PAT1" | head -n 1)
             if [ -z "$T" ] && [ -n "$PAT2" ]; then
