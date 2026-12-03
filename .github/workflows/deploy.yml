@@ -1,0 +1,157 @@
+name: Build and Deploy OS Kernels RTOS Mobile Security Windows Mega Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout 47 OS Kernel, RTOS, Mobile, Privacy & Windows NT Milestones
+        run: |
+          mkdir -p /tmp/repos
+          GH="github.com"
+          MINIX_REPO="https://${GH}/Stichting-MINIX-Research-Foundation/minix.git"
+          LINUX_REPO="https://${GH}/torvalds/linux.git"
+          FBSD_REPO="https://${GH}/freebsd/freebsd-src.git"
+          DPKG_REPO="https://${GH}/guillemj/dpkg.git"
+          SYSD_REPO="https://${GH}/systemd/systemd.git"
+          SNAP_REPO="https://${GH}/canonical/snapd.git"
+          TAIL_REPO="https://${GH}/tails/tails.git"
+          KALI_LB_REPO="https://${GH}/kalilinux/build-scripts/live-build-config.git"
+          MSF_REPO="https://${GH}/rapid7/metasploit-framework.git"
+          FRTOS_REPO="https://${GH}/FreeRTOS/FreeRTOS-Kernel.git"
+          ZEPH_REPO="https://${GH}/zephyrproject-rtos/zephyr.git"
+          AOSP_CORE_REPO="https://${GH}/aosp-mirror/platform_system_core.git"
+          AOSP_FW_REPO="https://${GH}/aosp-mirror/platform_frameworks_base.git"
+          SYMB_REPO="https://${GH}/SymbianSource/oss.FCL.sf.os.kernelhwsrv.git"
+          ROST_REPO="https://${GH}/reactos/reactos.git"
+          WSL_REPO="https://${GH}/microsoft/WSL.git"
+          TERM_REPO="https://${GH}/microsoft/terminal.git"
+
+          pick_tag_fallback() {
+            local REPO="$1" PAT1="$2" PAT2="${3:-}"
+            local ALL_TAGS
+            ALL_TAGS=$(git ls-remote --tags --refs "$REPO" | awk -F/ '{print $3}' | grep -vE 'rc|alpha|beta|dev|\^' | sort -V)
+            local T
+            T=$(echo "$ALL_TAGS" | grep -E "$PAT1" | head -n 1)
+            if [ -z "$T" ] && [ -n "$PAT2" ]; then
+              T=$(echo "$ALL_TAGS" | grep -E "$PAT2" | head -n 1)
+            fi
+            if [ -z "$T" ]; then
+              T=$(echo "$ALL_TAGS" | tail -n 1)
+            fi
+            echo "$T"
+          }
+
+          clone_sparse() {
+            local REPO="$1" TAG="$2" DEST="$3"; shift 3
+            if [ -n "$TAG" ]; then
+              git clone --depth 1 --filter=blob:none --sparse --branch "$TAG" "$REPO" "/tmp/repos/$DEST" || \
+              git clone --depth 1 --filter=blob:none --sparse "$REPO" "/tmp/repos/$DEST"
+            else
+              git clone --depth 1 --filter=blob:none --sparse "$REPO" "/tmp/repos/$DEST"
+            fi
+            git -C "/tmp/repos/$DEST" sparse-checkout set --no-cone "$@"
+          }
+          # 1. MINIX 3 Microkernel (4 milestones)
+          for pair in "minix-3.1.8:^v?3\.1\.8|^R3\.1\.8" "minix-3.2.1:^v?3\.2\.1|^R3\.2\.1" "minix-3.3.0:^v?3\.3\.0|^R3\.3\.0"; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag_fallback "$MINIX_REPO" "$PAT" '^v?3\.')
+            clone_sparse "$MINIX_REPO" "$TAG" "$DIR" kernel servers minix/kernel minix/servers
+          done
+          clone_sparse "$MINIX_REPO" "" "minix-latest" minix/kernel minix/servers
+
+          # 2. Server Linux Kernel Staircase (6 milestones)
+          for pair in "srvlinux-2.6.32:^v2\.6\.32" "srvlinux-3.10:^v3\.10" "srvlinux-4.18:^v4\.18" "srvlinux-5.14:^v5\.14" "srvlinux-6.6:^v6\.6"; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag_fallback "$LINUX_REPO" "$PAT" '^v6\.')
+            clone_sparse "$LINUX_REPO" "$TAG" "$DIR" kernel mm fs/ext4 fs/xfs ipc
+          done
+          clone_sparse "$LINUX_REPO" "" "srvlinux-latest" kernel mm fs/ext4 fs/xfs ipc
+
+          # 3. FreeBSD Server & Unix Kernel (4 milestones)
+          for pair in "freebsd-11:^release/11\." "freebsd-13:^release/13\." "freebsd-14:^release/14\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag_fallback "$FBSD_REPO" "$PAT" '^release/')
+            clone_sparse "$FBSD_REPO" "$TAG" "$DIR" sys/kern sys/vm
+          done
+          clone_sparse "$FBSD_REPO" "" "freebsd-latest" sys/kern sys/vm
+
+          # 4. Debian dpkg, systemd & Ubuntu snapd (6 milestones)
+          T_DPKG=$(pick_tag_fallback "$DPKG_REPO" '^1\.18\.' '^1\.2')
+          clone_sparse "$DPKG_REPO" "$T_DPKG" "debian-dpkg-1.18" src lib/dpkg
+          clone_sparse "$DPKG_REPO" "" "debian-dpkg-latest" src lib/dpkg
+
+          T_SYSD=$(pick_tag_fallback "$SYSD_REPO" '^v232$' '^v24')
+          clone_sparse "$SYSD_REPO" "$T_SYSD" "systemd-v232" src/core src/journal
+          clone_sparse "$SYSD_REPO" "" "systemd-latest" src/core src/journal src/udev
+
+          T_SNAP=$(pick_tag_fallback "$SNAP_REPO" '^2\.40' '^2\.5')
+          clone_sparse "$SNAP_REPO" "$T_SNAP" "ubuntu-snapd-2.40" overlord sandbox cmd/snap-confine
+          clone_sparse "$SNAP_REPO" "" "ubuntu-snapd-latest" overlord sandbox cmd/snap-confine
+
+          # 5. Tails OS & Kali Linux Security Architecture (6 milestones)
+          for pair in "tails-4.0:^4\." "tails-5.0:^5\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag_fallback "$TAIL_REPO" "$PAT" '^6\.')
+            clone_sparse "$TAIL_REPO" "$TAG" "$DIR" config/chroot_local-includes config/chroot_local-hooks
+          done
+          clone_sparse "$TAIL_REPO" "" "tails-latest" config/chroot_local-includes config/chroot_local-hooks
+
+          clone_sparse "$KALI_LB_REPO" "" "kali-live-build" build.sh kali-config
+          T_MSF=$(pick_tag_fallback "$MSF_REPO" '^5\.0\.' '^6\.0\.')
+          clone_sparse "$MSF_REPO" "$T_MSF" "kali-msf-5.0" lib/msf/core lib/rex
+          clone_sparse "$MSF_REPO" "" "kali-msf-latest" lib/msf/core lib/rex
+          # 6. Hard RTOS & Soft RTOS: FreeRTOS & Zephyr RTOS (10 milestones)
+          for pair in "freertos-v9:^V9\." "freertos-v10.0:^V10\.0\." "freertos-v10.4:^V10\.4\." "freertos-v11:^V11\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag_fallback "$FRTOS_REPO" "$PAT" '^V10\.')
+            clone_sparse "$FRTOS_REPO" "$TAG" "$DIR" tasks.c queue.c timers.c list.c stream_buffer.c event_groups.c portable/GCC/ARM_CM4F
+          done
+          clone_sparse "$FRTOS_REPO" "" "freertos-latest" tasks.c queue.c timers.c list.c stream_buffer.c event_groups.c portable/GCC/ARM_CM4F
+
+          for pair in "zephyr-1.14:^v1\.14\." "zephyr-2.7:^v2\.7\." "zephyr-3.4:^v3\.4\." "zephyr-3.7:^v3\.7\."; do
+            DIR="${pair%%:*}"; PAT="${pair##*:}"; TAG=$(pick_tag_fallback "$ZEPH_REPO" "$PAT" '^v3\.')
+            clone_sparse "$ZEPH_REPO" "$TAG" "$DIR" kernel subsys/net/ip
+          done
+          clone_sparse "$ZEPH_REPO" "" "zephyr-latest" kernel subsys/net/ip
+
+          # 7. Mobile OS: Android AOSP & Symbian OS EKA2 Nanokernel (6 milestones)
+          T_AO1=$(pick_tag_fallback "$AOSP_CORE_REPO" '^android-8\.0' '^android-9\.0')
+          clone_sparse "$AOSP_CORE_REPO" "$T_AO1" "android-oreo" init libcutils
+          T_AO2=$(pick_tag_fallback "$AOSP_CORE_REPO" '^android-12\.0' '^android-13\.0')
+          clone_sparse "$AOSP_CORE_REPO" "$T_AO2" "android-12" init libcutils
+          clone_sparse "$AOSP_CORE_REPO" "" "android-latest" init libcutils
+
+          clone_sparse "$AOSP_FW_REPO" "" "aosp-fw-latest" core/java/com/android/internal/os services/core/java/com/android/server/am
+
+          clone_sparse "$SYMB_REPO" "" "symbian-eka2-1" kernel/eka/nkern kernel/eka/kernel
+          clone_sparse "$SYMB_REPO" "" "symbian-eka2-2" kernel/eka/memmodel
+
+          # 8. Windows NT Kernel & Official Microsoft Open-Source Internals (5 milestones)
+          T_RO1=$(pick_tag_fallback "$ROST_REPO" '^0\.4\.7' '^0\.4\.')
+          clone_sparse "$ROST_REPO" "$T_RO1" "reactos-0.4.7" ntoskrnl/ke ntoskrnl/mm ntoskrnl/ob
+          T_RO2=$(pick_tag_fallback "$ROST_REPO" '^0\.4\.13' '^0\.4\.')
+          clone_sparse "$ROST_REPO" "$T_RO2" "reactos-0.4.13" ntoskrnl/io ntoskrnl/mm win32ss/user/ntuser
+          clone_sparse "$ROST_REPO" "" "reactos-latest" ntoskrnl/ke ntoskrnl/io ntoskrnl/mm win32ss/user/ntuser
+
+          clone_sparse "$WSL_REPO" "" "ms-wsl-latest" src/windows/service
+          clone_sparse "$TERM_REPO" "" "ms-terminal-latest" src/host src/interactivity
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
